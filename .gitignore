@@ -1,0 +1,118 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# ==========================================
+# NOTILE CASH - PROTECAO DE DADOS E AMBIENTE
+# ==========================================
+
+# Configuracoes especificas da maquina
+**/local.properties
+**/key.properties
+
+# Credenciais e arquivos de assinatura
+**/.env
+**/.env.*
+!**/.env.example
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pfx
+**/*.pem
+**/*.key
+
+# Configuracoes de servicos locais
+**/google-services.json
+**/GoogleService-Info.plist
+
+# Banco de dados local e recuperacao
+/recovery_backups/
+*.db
+*.sqlite
+*.sqlite3
+
+# Backups antigos de codigo e configuracoes
+.backups/
+**/*.bak
+**/*.bak_*
+
+# Auditorias e diagnosticos locais
+.audit/
+fase*_inspecao*.txt
+Auditoria_*.txt
+Diagnostico_*.txt
+Homologacao_*.txt
+
+# Logs e arquivos de crash
+*.log
+hs_err_pid*.log
+
+# IDE e configuracoes pessoais
+.idea/
+*.iml
+
+# Caches e arquivos temporarios adicionais
+**/.gradle/
+**/.kotlin/
+**/ephemeral/
+
+# ==========================================
+# NOTILE CASH - ARQUIVOS GERADOS PELO FLUTTER
+# ==========================================
+
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+
+# Configuracoes geradas localmente para iOS
+/ios/Flutter/Generated.xcconfig
+/ios/Flutter/flutter_export_environment.sh
+/ios/Flutter/.last_build_id
+
+# Caches e arquivos temporarios de plataformas
+**/Flutter/ephemeral/
+**/.DS_Store
+**/Thumbs.db
+*.tmp
