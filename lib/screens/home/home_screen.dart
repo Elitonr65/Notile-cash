@@ -372,7 +372,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Icons.backup_outlined,
                     color: AppColors.primary,
                   ),
-                  title: const Text('Backup e restauracao'),
+                  title: const Text('Backup e restauração'),
                   subtitle: const Text('Proteger e recuperar seus dados'),
                   onTap: _openBackupRestore,
                 ),
@@ -528,7 +528,7 @@ class _DashboardPageState extends State<DashboardPage> {
       if (!mounted) return;
 
       setState(() {
-        _error = 'Nao foi possivel carregar o painel financeiro.';
+        _error = 'Não foi possível carregar o painel financeiro.';
         _loading = false;
       });
     }
@@ -625,13 +625,17 @@ class _DashboardPageState extends State<DashboardPage> {
         _DashboardMovement(
           title: 'Pedido #${order.code}',
           subtitle: order.status == 'LANCADO'
-              ? 'Pedido lancado'
+              ? 'Pedido lançado'
+              : order.status == 'CONFERIDO'
+              ? 'Pedido conferido'
               : 'Pedido pendente',
           amountCents: order.amountCents,
           date: date,
           icon: Icons.receipt_long_outlined,
           color: order.status == 'LANCADO'
               ? AppColors.primary
+              : order.status == 'CONFERIDO'
+              ? Colors.blue.shade700
               : AppColors.warning,
         ),
       );
@@ -713,6 +717,9 @@ class _DashboardPageState extends State<DashboardPage> {
               balanceCents: _value(_overall, 'balance'),
               pendingOrders: _orders
                   .where((order) => order.status == 'PENDENTE')
+                  .length,
+              checkedOrders: _orders
+                  .where((order) => order.status == 'CONFERIDO')
                   .length,
               loading: _loading,
             ),
@@ -912,36 +919,43 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
-class BalanceCard extends StatelessWidget {
+class BalanceCard extends StatefulWidget {
   final int balanceCents;
   final int pendingOrders;
+  final int checkedOrders;
   final bool loading;
 
   const BalanceCard({
     super.key,
     required this.balanceCents,
     required this.pendingOrders,
+    required this.checkedOrders,
     required this.loading,
   });
+
+  @override
+  State<BalanceCard> createState() => _BalanceCardState();
+}
+
+class _BalanceCardState extends State<BalanceCard> {
+  bool _hidden = true;
 
   String _money(int cents) {
     final raw = (cents.abs() / 100).toStringAsFixed(2);
     final parts = raw.split('.');
-
     final whole = parts[0].replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
       (_) => '.',
     );
-
     return '${cents < 0 ? '-R\$ ' : 'R\$ '}$whole,${parts[1]}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final description = balanceCents < 0
+    final description = widget.balanceCents < 0
         ? 'Os saques superam as receitas registradas.'
-        : pendingOrders > 0
-        ? '$pendingOrders pedido(s) pendente(s) ainda não compõem o saldo.'
+        : widget.pendingOrders + widget.checkedOrders > 0
+        ? '${widget.pendingOrders} pendente(s) e ${widget.checkedOrders} conferido(s) ainda nao compoem o saldo.'
         : 'Saldo calculado com receitas lançadas e saques.';
 
     return Container(
@@ -965,38 +979,58 @@ class BalanceCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(
+              const Icon(
                 Icons.account_balance_wallet_outlined,
                 color: Colors.white70,
                 size: 20,
               ),
-              SizedBox(width: 8),
-              Text(
-                'SALDO DISPONÍVEL',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1,
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'SALDO DISPONÍVEL',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: _hidden ? 'Mostrar saldo' : 'Ocultar saldo',
+                onPressed: () => setState(() => _hidden = !_hidden),
+                color: Colors.white,
+                icon: Icon(
+                  _hidden
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 21,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 13),
-          Text(
-            loading ? 'Calculando...' : _money(balanceCents),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 34,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.3,
+          Semantics(
+            label: _hidden ? 'Saldo oculto' : 'Saldo disponível',
+            child: Text(
+              widget.loading
+                  ? 'Calculando...'
+                  : _hidden
+                  ? 'R\$ ••••••'
+                  : _money(widget.balanceCents),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 34,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.3,
+              ),
             ),
           ),
           const SizedBox(height: 7),
           Text(
-            loading ? 'Atualizando dados financeiros.' : description,
+            widget.loading ? 'Atualizando dados financeiros.' : description,
             style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],

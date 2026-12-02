@@ -220,16 +220,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
     try {
       final database = AppDatabase.instance;
 
-      if (order == null) {
-        if (await database.orderExists(result.orderNumber)) {
-          throw StateError('DUPLICATE_ORDER');
-        }
+      final createdAt = order?.createdAt ?? DateTime.now();
+      final duplicate = await database.orderExists(
+        result.orderNumber,
+        createdAt: createdAt,
+        excludeId: order?.id,
+      );
 
+      if (duplicate) {
+        throw StateError('DUPLICATE_ORDER');
+      }
+
+      if (order == null) {
         await database.insertOrder(
           OrderModel(
             orderNumber: result.orderNumber,
             amountCents: result.amountCents,
-            createdAt: DateTime.now(),
+            createdAt: createdAt,
             notes: result.notes,
           ),
         );
@@ -239,7 +246,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
             id: order.id,
             orderNumber: result.orderNumber,
             amountCents: result.amountCents,
-            createdAt: order.createdAt,
+            createdAt: createdAt,
             status: order.status,
             launchedAt: order.launchedAt,
             notes: result.notes,
@@ -272,51 +279,78 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
-  Future<void> _toggleStatus(OrderModel order) async {
+  Future<void> _advanceStatus(OrderModel order) async {
     final id = order.id;
-    if (id == null) return;
-
-    if (order.status == 'LANCADO') {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Reverter lançamento?'),
-          content: const Text(
-            'O pedido voltará para a situação pendente. '
-            'O histórico da alteração será preservado.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Reverter'),
-            ),
-          ],
-        ),
-      );
-
-      if (confirmed != true) return;
-    }
+    if (id == null || order.status == 'LANCADO') return;
 
     try {
       final database = AppDatabase.instance;
-
       if (order.status == 'PENDENTE') {
-        await database.markOrderAsLaunched(id);
-        _showMessage('Pedido marcado como lançado.');
-      } else {
-        await database.markOrderAsPending(id);
-        _showMessage('Pedido retornou para pendente.');
+        final changed = await database.markOrderAsChecked(id);
+        if (changed == 0) {
+          _showMessage('O pedido nao esta mais pendente.', isError: true);
+          await _loadOrders();
+          return;
+        }
+        _showMessage('Pedido conferido. Aguarda o lancamento.');
+      } else if (order.status == 'CONFERIDO') {
+        final changed = await database.markOrderAsLaunched(id);
+        if (changed == 0) {
+          _showMessage(
+            'Somente pedidos conferidos podem ser lancados.',
+            isError: true,
+          );
+          await _loadOrders();
+          return;
+        }
+        _showMessage('Pedido lancado com sucesso.');
       }
 
       await GoalNotificationService.instance.checkGoalsAndNotify();
-
       await _loadOrders();
     } catch (_) {
-      _showMessage('Não foi possível atualizar o pedido.', isError: true);
+      _showMessage(
+        'Nao foi possivel avancar o status do pedido.',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _revertToPending(OrderModel order) async {
+    final id = order.id;
+    if (id == null || order.status == 'PENDENTE') return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Retornar pedido para pendente?'),
+        content: const Text(
+          'O pedido voltara para PENDENTE. O historico da alteracao sera preservado e, se ja estava lancado, o valor deixara de compor a receita realizada.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Retornar para pendente'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final changed = await AppDatabase.instance.markOrderAsPending(id);
+      if (changed > 0) {
+        _showMessage('Pedido retornou para pendente.');
+        await GoalNotificationService.instance.checkGoalsAndNotify();
+      }
+      await _loadOrders();
+    } catch (_) {
+      _showMessage('Nao foi possivel reverter o pedido.', isError: true);
     }
   }
 
@@ -399,7 +433,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final pendingCount = _orders
         .where((item) => item.status == 'PENDENTE')
         .length;
-
+    final checkedCount = _orders
+        .where((item) => item.status == 'CONFERIDO')
+        .length;
     final launchedCount = _orders
         .where((item) => item.status == 'LANCADO')
         .length;
@@ -474,7 +510,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   color: AppColors.primary,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: _CountCard(
                   title: 'Pendentes',
@@ -482,7 +518,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   color: AppColors.warning,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _CountCard(
+                  title: 'Conferidos',
+                  value: checkedCount,
+                  color: Colors.blue.shade700,
+                ),
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: _CountCard(
                   title: 'Lançados',
@@ -500,6 +544,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
             children: [
               _filterChip('Todos', 'TODOS'),
               _filterChip('Pendentes', 'PENDENTE'),
+              _filterChip('Conferidos', 'CONFERIDO'),
               _filterChip('Lançados', 'LANCADO'),
             ],
           ),
@@ -655,8 +700,34 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
   }
 
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'PENDENTE':
+        return 'Pendente';
+      case 'CONFERIDO':
+        return 'Conferido';
+      case 'LANCADO':
+        return 'Lançado';
+      default:
+        return status;
+    }
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'PENDENTE':
+        return AppColors.warning;
+      case 'CONFERIDO':
+        return Colors.blue.shade700;
+      case 'LANCADO':
+        return AppColors.success;
+      default:
+        return AppColors.textSecondary;
+    }
+  }
+
   Widget _buildCompactOrderTile(OrderModel order) {
-    final launched = order.status == 'LANCADO';
+    final statusColor = _statusColor(order.status);
     final date = _formatDate(order.createdAt);
 
     return Container(
@@ -670,13 +741,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         leading: CircleAvatar(
           radius: 21,
-          backgroundColor: launched
-              ? const Color(0xFFE4F6EC)
-              : const Color(0xFFEAF0FF),
+          backgroundColor: statusColor.withValues(alpha: 0.12),
           child: Text(
             order.code,
             style: TextStyle(
-              color: launched ? AppColors.success : AppColors.primary,
+              color: statusColor,
               fontWeight: FontWeight.bold,
               fontSize: 11,
             ),
@@ -684,7 +753,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ),
         title: Text('Pedido #${order.code}'),
         subtitle: Text(
-          '$date • ${launched ? 'Lançado' : 'Pendente'}'
+          '$date • ${_statusLabel(order.status)}'
           '${order.notes?.isNotEmpty == true ? ' • ${order.notes}' : ''}',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -698,8 +767,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
               onSelected: (action) {
                 if (action == 'edit') {
                   _openForm(order: order);
+                } else if (action == 'advance') {
+                  _advanceStatus(order);
                 } else {
-                  _toggleStatus(order);
+                  _revertToPending(order);
                 }
               },
               itemBuilder: (context) => [
@@ -713,23 +784,32 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     ],
                   ),
                 ),
-                PopupMenuItem(
-                  value: 'status',
-                  child: Row(
-                    children: [
-                      Icon(
-                        launched ? Icons.undo : Icons.check_circle_outline,
-                        size: 19,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        launched
-                            ? 'Reverter lançamento'
-                            : 'Marcar como lançado',
-                      ),
-                    ],
+                if (order.status != 'LANCADO')
+                  PopupMenuItem(
+                    value: 'advance',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.check_circle_outline, size: 19),
+                        const SizedBox(width: 10),
+                        Text(
+                          order.status == 'PENDENTE'
+                              ? 'Marcar como conferido'
+                              : 'Marcar como lançado',
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                if (order.status != 'PENDENTE')
+                  const PopupMenuItem(
+                    value: 'pending',
+                    child: Row(
+                      children: [
+                        Icon(Icons.undo, size: 19),
+                        SizedBox(width: 10),
+                        Text('Voltar para pendente'),
+                      ],
+                    ),
+                  ),
               ],
             ),
             IconButton(
@@ -749,7 +829,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Widget _buildOrderCard(OrderModel order) {
-    final launched = order.status == 'LANCADO';
+    final canAdvance = order.status != 'LANCADO';
+    final nextLabel = order.status == 'PENDENTE'
+        ? 'Marcar como conferido'
+        : 'Marcar como lançado';
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -773,7 +856,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ),
                 ),
               ),
-              _StatusBadge(launched: launched),
+              _StatusBadge(status: order.status),
               IconButton(
                 tooltip: 'Editar pedido',
                 onPressed: () => _openForm(order: order),
@@ -802,6 +885,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
               fontSize: 11,
             ),
           ),
+          if (order.status == 'CONFERIDO') ...[
+            const SizedBox(height: 4),
+            const Text(
+              'Conferido. Aguardando lançamento financeiro.',
+              style: TextStyle(color: Colors.blue, fontSize: 11),
+            ),
+          ],
           if (order.launchedAt != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -819,21 +909,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: launched
-                ? OutlinedButton.icon(
-                    onPressed: () => _toggleStatus(order),
-                    icon: const Icon(Icons.undo, size: 18),
-                    label: const Text('Reverter lançamento'),
-                  )
-                : ElevatedButton.icon(
-                    onPressed: () => _toggleStatus(order),
-                    icon: const Icon(Icons.check_circle_outline, size: 18),
-                    label: const Text('Marcar como lançado'),
-                  ),
-          ),
+          if (canAdvance) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _advanceStatus(order),
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: Text(nextLabel),
+              ),
+            ),
+          ],
+          if (order.status != 'PENDENTE') ...[
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _revertToPending(order),
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Voltar para pendente'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -841,22 +938,35 @@ class _OrdersScreenState extends State<OrdersScreen> {
 }
 
 class _StatusBadge extends StatelessWidget {
-  final bool launched;
+  final String status;
 
-  const _StatusBadge({required this.launched});
+  const _StatusBadge({required this.status});
 
   @override
   Widget build(BuildContext context) {
+    final label = switch (status) {
+      'PENDENTE' => 'Pendente',
+      'CONFERIDO' => 'Conferido',
+      'LANCADO' => 'Lançado',
+      _ => status,
+    };
+    final color = switch (status) {
+      'PENDENTE' => AppColors.warning,
+      'CONFERIDO' => Colors.blue.shade700,
+      'LANCADO' => AppColors.success,
+      _ => AppColors.textSecondary,
+    };
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: launched ? const Color(0xFFE4F6EC) : const Color(0xFFFFF3DC),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        launched ? 'Lançado' : 'Pendente',
+        label,
         style: TextStyle(
-          color: launched ? AppColors.success : AppColors.warning,
+          color: color,
           fontWeight: FontWeight.w600,
           fontSize: 11,
         ),

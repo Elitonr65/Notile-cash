@@ -20,7 +20,7 @@ class OrderModel {
       throw ArgumentError('O valor do pedido deve ser maior que zero.');
     }
 
-    if (!['PENDENTE', 'LANCADO'].contains(status)) {
+    if (!['PENDENTE', 'CONFERIDO', 'LANCADO'].contains(status)) {
       throw ArgumentError('Status inválido.');
     }
   }
@@ -38,6 +38,13 @@ class OrderModel {
     }
 
     return normalized;
+  }
+
+  static String dateKey(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '$year-$month-$day';
   }
 
   static String codeFromOrderNumber(String value) {
@@ -72,6 +79,7 @@ class OrderModel {
       'code': code,
       'amount_cents': amountCents,
       'created_at': createdAt.toIso8601String(),
+      'order_date': dateKey(createdAt),
       'status': status,
       'launched_at': launchedAt?.toIso8601String(),
       'notes': notes,

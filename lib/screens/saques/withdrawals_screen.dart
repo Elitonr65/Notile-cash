@@ -43,7 +43,7 @@ class _WithdrawalsScreenState extends State<WithdrawalsScreen> {
       if (!mounted) return;
 
       setState(() {
-        _error = 'Nao foi possivel carregar os saques.';
+        _error = 'Não foi possível carregar os saques.';
       });
     } finally {
       if (mounted) {
@@ -93,7 +93,7 @@ class _WithdrawalsScreenState extends State<WithdrawalsScreen> {
     } catch (_) {
       if (!mounted) return;
 
-      _showMessage('Nao foi possivel salvar o saque.', isError: true);
+      _showMessage('Não foi possível salvar o saque.', isError: true);
     }
   }
 
@@ -105,7 +105,7 @@ class _WithdrawalsScreenState extends State<WithdrawalsScreen> {
         content: Text(
           'Deseja excluir o saque de '
           '${_formatCents(withdrawal.amountCents)}? '
-          'Esta operacao nao podera ser desfeita.',
+          'Esta operação não poderá ser desfeita.',
         ),
         actions: [
           TextButton(
@@ -144,7 +144,7 @@ class _WithdrawalsScreenState extends State<WithdrawalsScreen> {
       if (!mounted) return;
 
       _showMessage(
-        deleted > 0 ? 'Saque excluido.' : 'Registro nao encontrado.',
+        deleted > 0 ? 'Saque excluído.' : 'Registro não encontrado.',
         isError: deleted == 0,
       );
     } catch (_) {

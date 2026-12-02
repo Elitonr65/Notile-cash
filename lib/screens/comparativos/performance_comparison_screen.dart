@@ -17,6 +17,8 @@ class _PeriodMetrics {
   int ordersCount = 0;
   int pendingCount = 0;
   int pendingAmount = 0;
+  int checkedCount = 0;
+  int checkedAmount = 0;
 
   int get income => orders + bonuses + rewards;
 
@@ -196,6 +198,10 @@ class _PerformanceComparisonScreenState
           _isWithin(order.createdAt, start, end)) {
         result.pendingCount++;
         result.pendingAmount += order.amountCents;
+      } else if (order.status == 'CONFERIDO' &&
+          _isWithin(order.createdAt, start, end)) {
+        result.checkedCount++;
+        result.checkedAmount += order.amountCents;
       }
     }
 
@@ -420,7 +426,7 @@ class _PerformanceComparisonScreenState
       crossAxisCount: 2,
       crossAxisSpacing: 10,
       mainAxisSpacing: 10,
-      childAspectRatio: 1.55,
+      childAspectRatio: 1.20,
       children: [
         _comparisonCard(
           title: 'Entradas totais',
@@ -475,6 +481,15 @@ class _PerformanceComparisonScreenState
           previousText: previous.pendingCount.toString(),
           positiveWhenHigher: false,
           icon: Icons.hourglass_top_rounded,
+        ),
+        _comparisonCard(
+          title: 'Pedidos conferidos',
+          current: current.checkedCount,
+          previous: previous.checkedCount,
+          currentText: current.checkedCount.toString(),
+          previousText: previous.checkedCount.toString(),
+          positiveWhenHigher: false,
+          icon: Icons.fact_check_outlined,
         ),
       ],
     );
@@ -762,7 +777,7 @@ class _PerformanceComparisonScreenState
                 ),
                 SizedBox(width: 8),
                 Text(
-                  'VALORES PENDENTES',
+                  'PEDIDOS AGUARDANDO CONCLUSÃO',
                   style: TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 11,
@@ -780,6 +795,8 @@ class _PerformanceComparisonScreenState
                     'Período selecionado',
                     current.pendingCount,
                     current.pendingAmount,
+                    current.checkedCount,
+                    current.checkedAmount,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -788,13 +805,15 @@ class _PerformanceComparisonScreenState
                     'Período anterior',
                     previous.pendingCount,
                     previous.pendingAmount,
+                    previous.checkedCount,
+                    previous.checkedAmount,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 9),
             const Text(
-              'Pedidos pendentes não são contabilizados como receita ou saldo.',
+              'Pedidos PENDENTES e CONFERIDOS só entram na receita quando forem LANÇADOS.',
               style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
             ),
           ],
@@ -803,7 +822,13 @@ class _PerformanceComparisonScreenState
     );
   }
 
-  Widget _pendingColumn(String label, int count, int amount) {
+  Widget _pendingColumn(
+    String label,
+    int pendingCount,
+    int pendingAmount,
+    int checkedCount,
+    int checkedAmount,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -811,22 +836,31 @@ class _PerformanceComparisonScreenState
           label,
           style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
         ),
-        const SizedBox(height: 5),
+        const SizedBox(height: 7),
         Text(
-          '$count pedido(s)',
-          style: const TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 13,
+          'Pendentes: $pendingCount',
+          style: TextStyle(
+            color: Colors.orange.shade800,
+            fontSize: 12,
             fontWeight: FontWeight.w900,
           ),
         ),
         Text(
-          _formatCurrency(amount),
+          _formatCurrency(pendingAmount),
+          style: TextStyle(color: Colors.orange.shade800, fontSize: 11),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          'Conferidos: $checkedCount',
           style: TextStyle(
-            color: Colors.orange.shade800,
+            color: Colors.blue.shade700,
             fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w900,
           ),
+        ),
+        Text(
+          _formatCurrency(checkedAmount),
+          style: TextStyle(color: Colors.blue.shade700, fontSize: 11),
         ),
       ],
     );

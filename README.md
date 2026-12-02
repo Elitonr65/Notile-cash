@@ -1,17 +1,22 @@
-# notile_cash
+# NOTILE CASH
 
-A new Flutter project.
+Aplicativo Flutter para controle de pedidos, ganhos, saques, metas, relatórios, exportação financeira e backup criptografado.
 
-## Getting Started
+## Execução local
 
-This project is a starting point for a Flutter application.
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
 
-A few resources to get you started if this is your first Flutter project:
+## Android
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Para instalar uma versão de teste no Moto G24, conecte o aparelho com a depuração USB ativada e execute:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter run --debug
+```
+
+O APK de distribuição oficial exige uma chave de assinatura de produção. Consulte `docs/FASE_7_CHECKLIST.md` antes de publicar ou distribuir uma versão Release.

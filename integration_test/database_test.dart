@@ -12,6 +12,57 @@ void main() {
     final insertedIds = <int>[];
 
     try {
+      final schemaDatabase = await repository.database;
+
+      final versionRows = await schemaDatabase.rawQuery('PRAGMA user_version');
+      expect(versionRows, isNotEmpty);
+      expect(
+        (versionRows.first.values.first as num).toInt(),
+        AppDatabase.schemaVersion,
+      );
+
+      final tableRows = await schemaDatabase.rawQuery('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+      ''');
+      final tableNames = tableRows.map((row) => row['name'].toString()).toSet();
+
+      expect(
+        tableNames,
+        containsAll(['work_schedule_settings', 'workday_overrides']),
+      );
+
+      final goalColumns = await schemaDatabase.rawQuery(
+        'PRAGMA table_info(financial_goals)',
+      );
+      final goalColumnNames = goalColumns
+          .map((row) => row['name'].toString())
+          .toSet();
+
+      expect(
+        goalColumnNames,
+        containsAll(['weekly_goal_mode', 'monthly_goal_mode']),
+      );
+
+      final overridesColumns = await schemaDatabase.rawQuery(
+        'PRAGMA table_info(workday_overrides)',
+      );
+      final overrideColumnNames = overridesColumns
+          .map((row) => row['name'].toString())
+          .toSet();
+
+      expect(
+        overrideColumnNames,
+        containsAll([
+          'date_key',
+          'is_working_day',
+          'holiday_name',
+          'holiday_confirmed',
+          'note',
+          'updated_at',
+        ]),
+      );
+
       final before = await repository.getFinancialSummary();
       final initialBalance = before['balance']!;
 
@@ -30,7 +81,10 @@ void main() {
       insertedIds.add(firstId);
 
       expect(firstId, greaterThan(0));
-      expect(await repository.orderExists(orderNumber), isTrue);
+      expect(
+        await repository.orderExists(orderNumber, createdAt: order.createdAt),
+        isTrue,
+      );
 
       // 2. Consulta
       final orders = await repository.getOrders();
@@ -40,7 +94,7 @@ void main() {
       expect(saved.amountCents, 1234);
       expect(saved.status, 'PENDENTE');
 
-      // 3. Impedir duplicidade do numero completo
+      // 3. Impedir o mesmo número completo na mesma data local.
       var duplicateRejected = false;
 
       try {
@@ -51,7 +105,22 @@ void main() {
 
       expect(duplicateRejected, isTrue);
 
-      // 4. Permitir outro pedido com os mesmos quatro digitos
+      // 4. Permitir o mesmo número completo em outro dia.
+      final nextDay = DateTime(
+        order.createdAt.year,
+        order.createdAt.month,
+        order.createdAt.day + 1,
+      );
+      final nextDayOrder = OrderModel(
+        orderNumber: orderNumber,
+        amountCents: 500,
+        createdAt: nextDay,
+      );
+      final nextDayId = await repository.insertOrder(nextDayOrder);
+      insertedIds.add(nextDayId);
+      expect(nextDayId, greaterThan(0));
+
+      // 5. Permitir outro número completo com o mesmo sufixo no mesmo dia.
       final secondOrder = OrderModel(
         orderNumber: 'OUTRO-$nonce',
         amountCents: 750,
@@ -64,60 +133,76 @@ void main() {
       expect(secondOrder.code, order.code);
       expect(secondId, greaterThan(0));
 
-      // 5. Persistencia depois de fechar e reabrir a conexao
+      // 5. Persistência depois de fechar e reabrir a conexão
       await repository.close();
 
       final reopenedOrders = await repository.getOrders();
 
       expect(reopenedOrders.any((item) => item.id == firstId), isTrue);
 
-      // 6. Marcar como lancado
+      // 7. O pedido nao pode ser lancado antes da conferencia.
+      expect(await repository.markOrderAsLaunched(firstId), 0);
+      expect(await repository.markOrderAsChecked(firstId), 1);
+
+      final checkedOrders = await repository.getOrders(status: 'CONFERIDO');
+      final checked = checkedOrders.firstWhere((item) => item.id == firstId);
+      expect(checked.status, 'CONFERIDO');
+      expect(checked.launchedAt, isNull);
+
+      // 8. Lancar somente depois de conferido.
       expect(await repository.markOrderAsLaunched(firstId), 1);
-
       final launchedOrders = await repository.getOrders(status: 'LANCADO');
-
       final launched = launchedOrders.firstWhere((item) => item.id == firstId);
-
       expect(launched.launchedAt, isNotNull);
-
-      // Impedir segunda marcacao
       expect(await repository.markOrderAsLaunched(firstId), 0);
 
-      // 7. Retornar para pendente
+      // Receita entra apenas enquanto o pedido estiver LANCADO.
+      final launchedSummary = await repository.getFinancialSummary();
+      expect(launchedSummary['balance'], initialBalance + 1234);
+
+      // 9. Reverter preservando o evento e retirando do saldo realizado.
       expect(await repository.markOrderAsPending(firstId), 1);
-
       final pendingOrders = await repository.getOrders(status: 'PENDENTE');
-
       final pending = pendingOrders.firstWhere((item) => item.id == firstId);
-
       expect(pending.status, 'PENDENTE');
       expect(pending.launchedAt, isNull);
 
-      // 8. Consultar as demais tabelas
+      final events = await repository.getOrderEvents(firstId);
+      expect(
+        events.map((event) => event['event_type']),
+        containsAll(['CRIADO', 'CONFERIDO', 'LANCADO', 'REVERTIDO']),
+      );
+
+      final revertedSummary = await repository.getFinancialSummary();
+      expect(revertedSummary['balance'], initialBalance);
+
+      // 9. Consultar as demais tabelas
       await repository.getBonuses();
       await repository.getRewards();
       await repository.getWithdrawals();
 
-      // 9. Conferir saldo dos dois pedidos
+      // 10. Conferir que os pedidos ainda nao lancados nao compoem o saldo
       final current = await repository.getFinancialSummary();
 
-      expect(current['balance'], initialBalance + 1984);
+      expect(current['balance'], initialBalance);
 
-      // 10. Excluir segundo pedido
+      // 11. Excluir segundo pedido
       expect(await repository.deleteOrder(secondId), 1);
 
       insertedIds.remove(secondId);
 
       final afterSecondDeletion = await repository.getFinancialSummary();
 
-      expect(afterSecondDeletion['balance'], initialBalance + 1234);
+      expect(afterSecondDeletion['balance'], initialBalance);
 
-      // 11. Excluir primeiro pedido
+      // 12. Excluir primeiro pedido
       expect(await repository.deleteOrder(firstId), 1);
 
       insertedIds.remove(firstId);
 
-      // 12. Saldo original restaurado
+      // 13. Excluir pedido de dia diferente e conferir saldo original
+      expect(await repository.deleteOrder(nextDayId), 1);
+      insertedIds.remove(nextDayId);
       final restored = await repository.getFinancialSummary();
 
       expect(restored['balance'], initialBalance);

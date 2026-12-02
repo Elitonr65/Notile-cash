@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/app_database.dart';
 import 'goal_progress_calculator.dart';
+import 'work_schedule_calculator.dart';
 
 class GoalNotificationService {
   GoalNotificationService._();
@@ -163,6 +164,47 @@ class GoalNotificationService {
       rewards: rewards,
     );
 
+    final goalModes = await database.getFinancialGoalModes();
+    final workingWeekdays = await database.getWorkingWeekdays();
+    final today = DateTime(now.year, now.month, now.day);
+    final weekStart = today.subtract(Duration(days: today.weekday - 1));
+    final nextWeekStart = weekStart.add(const Duration(days: 7));
+    final monthStart = DateTime(now.year, now.month, 1);
+    final nextMonthStart = DateTime(now.year, now.month + 1, 1);
+    final rangeStart = weekStart.isBefore(monthStart) ? weekStart : monthStart;
+    final rangeEnd = nextWeekStart.isAfter(nextMonthStart)
+        ? nextWeekStart
+        : nextMonthStart;
+    final workdayOverrides = await database.getWorkdayOverrides(
+      start: rangeStart,
+      end: rangeEnd.subtract(const Duration(days: 1)),
+    );
+
+    final isWorkingToday = WorkScheduleCalculator.isWorkingDay(
+      date: today,
+      workingWeekdays: workingWeekdays,
+      overrides: workdayOverrides,
+    );
+    final dailyGoal = goals['daily'] ?? 0;
+    final weeklyTarget = goalModes['weekly'] == 'auto'
+        ? dailyGoal *
+              WorkScheduleCalculator.countWorkingDays(
+                start: weekStart,
+                endExclusive: nextWeekStart,
+                workingWeekdays: workingWeekdays,
+                overrides: workdayOverrides,
+              )
+        : (goals['weekly'] ?? 0);
+    final monthlyTarget = goalModes['monthly'] == 'auto'
+        ? dailyGoal *
+              WorkScheduleCalculator.countWorkingDays(
+                start: monthStart,
+                endExclusive: nextMonthStart,
+                workingWeekdays: workingWeekdays,
+                overrides: workdayOverrides,
+              )
+        : (goals['monthly'] ?? 0);
+
     await _notifyIfAchieved(
       preferenceKey: _dailyPeriodKey,
       periodKey: progress.dailyPeriodKey,
@@ -171,7 +213,7 @@ class GoalNotificationService {
       body:
           'Você atingiu ${_formatCents(progress.dailyIncomeCents)} em ganhos hoje. Parabéns!',
       current: progress.dailyIncomeCents,
-      target: goals['daily'] ?? 0,
+      target: isWorkingToday ? dailyGoal : 0,
     );
 
     await _notifyIfAchieved(
@@ -182,7 +224,7 @@ class GoalNotificationService {
       body:
           'Você atingiu ${_formatCents(progress.weeklyIncomeCents)} em ganhos nesta semana. Parabéns!',
       current: progress.weeklyIncomeCents,
-      target: goals['weekly'] ?? 0,
+      target: weeklyTarget,
     );
 
     await _notifyIfAchieved(
@@ -193,7 +235,7 @@ class GoalNotificationService {
       body:
           'Você atingiu ${_formatCents(progress.monthlyIncomeCents)} em ganhos neste mês. Parabéns!',
       current: progress.monthlyIncomeCents,
-      target: goals['monthly'] ?? 0,
+      target: monthlyTarget,
     );
   }
 

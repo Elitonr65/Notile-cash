@@ -63,6 +63,20 @@ void main() {
       expect(order.code, '2659');
     });
 
+    test('dateKey preserva a data do calendario local', () {
+      expect(OrderModel.dateKey(DateTime(2026, 11, 25, 23, 59)), '2026-11-25');
+    });
+
+    test('aceita pedido no estado CONFERIDO', () {
+      final order = OrderModel(
+        orderNumber: '12345678',
+        amountCents: 1000,
+        createdAt: DateTime(2026, 11, 25),
+        status: 'CONFERIDO',
+      );
+
+      expect(order.status, 'CONFERIDO');
+    });
     test('converte valores para centavos sem arredondamento', () {
       final order = OrderModel(
         orderNumber: '123456',

@@ -97,6 +97,7 @@ hs_err_pid*.log
 **/.gradle/
 **/.kotlin/
 **/ephemeral/
+/.android/
 
 # ==========================================
 # NOTILE CASH - ARQUIVOS GERADOS PELO FLUTTER

@@ -6,6 +6,7 @@ import '../../theme/app_colors.dart';
 enum _CalendarEntryType {
   launchedOrder,
   pendingOrder,
+  checkedOrder,
   bonus,
   reward,
   withdrawal,
@@ -31,7 +32,9 @@ class _CalendarEntry {
       type == _CalendarEntryType.bonus ||
       type == _CalendarEntryType.reward;
 
-  bool get isPending => type == _CalendarEntryType.pendingOrder;
+  bool get isAwaitingCompletion =>
+      type == _CalendarEntryType.pendingOrder ||
+      type == _CalendarEntryType.checkedOrder;
 
   bool get isWithdrawal => type == _CalendarEntryType.withdrawal;
 }
@@ -106,6 +109,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
       // PEDIDOS
       for (final order in orders) {
         final launched = order.status == 'LANCADO';
+        final checked = order.status == 'CONFERIDO';
 
         loaded.add(
           _CalendarEntry(
@@ -115,9 +119,15 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
             amountCents: order.amountCents,
             type: launched
                 ? _CalendarEntryType.launchedOrder
+                : checked
+                ? _CalendarEntryType.checkedOrder
                 : _CalendarEntryType.pendingOrder,
             title: 'Pedido #${order.orderNumber}',
-            subtitle: launched ? 'Pedido lançado' : 'Pedido pendente',
+            subtitle: launched
+                ? 'Pedido lançado'
+                : checked
+                ? 'Pedido conferido • aguardando lançamento'
+                : 'Pedido pendente • aguardando conferência',
           ),
         );
       }
@@ -219,7 +229,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
   }
 
   int _pending(Iterable<_CalendarEntry> entries) {
-    return _sum(entries.where((entry) => entry.isPending));
+    return _sum(entries.where((entry) => entry.isAwaitingCompletion));
   }
 
   // ----------------------------------------------------------
@@ -312,6 +322,9 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
 
       case _CalendarEntryType.pendingOrder:
         return Colors.orange.shade800;
+
+      case _CalendarEntryType.checkedOrder:
+        return Colors.blue.shade700;
     }
   }
 
@@ -322,6 +335,9 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
 
       case _CalendarEntryType.pendingOrder:
         return Icons.hourglass_top_rounded;
+
+      case _CalendarEntryType.checkedOrder:
+        return Icons.fact_check_outlined;
 
       case _CalendarEntryType.bonus:
         return Icons.card_giftcard_rounded;
@@ -447,7 +463,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Pedidos pendentes: ${_formatCurrency(pending)}',
+                    'Pedidos aguardando conclusão: ${_formatCurrency(pending)}',
                     style: TextStyle(
                       color: Colors.orange.shade900,
                       fontSize: 11,
@@ -651,6 +667,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
         _legendItem('Entradas', Colors.green.shade700),
         _legendItem('Saídas', Colors.red.shade700),
         _legendItem('Pendentes', Colors.orange.shade800),
+        _legendItem('Conferidos', Colors.blue.shade700),
       ],
     );
   }
@@ -712,7 +729,7 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
         if (pending > 0) ...[
           const SizedBox(height: 9),
           Text(
-            'Pedidos pendentes: ${_formatCurrency(pending)}',
+            'Pedidos aguardando conclusão: ${_formatCurrency(pending)}',
             style: TextStyle(
               color: Colors.orange.shade900,
               fontSize: 11,
@@ -816,9 +833,11 @@ class _FinancialCalendarScreenState extends State<FinancialCalendarScreen> {
                   ),
                 ),
               ),
-              if (entry.isPending)
+              if (entry.isAwaitingCompletion)
                 Text(
-                  'PENDENTE',
+                  entry.type == _CalendarEntryType.pendingOrder
+                      ? 'PENDENTE'
+                      : 'CONFERIDO',
                   style: TextStyle(
                     color: color,
                     fontSize: 8,

@@ -82,7 +82,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                       ),
                       validator: (value) {
                         if (value != _passwordController.text) {
-                          return 'As senhas nao coincidem.';
+                          return 'As senhas não coincidem.';
                         }
 
                         return null;
@@ -91,9 +91,9 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                   ],
                   const SizedBox(height: 14),
                   const Text(
-                    'A senha nao sera armazenada pelo aplicativo. '
-                    'Guarde-a em local seguro. Sem ela, nao sera '
-                    'possivel abrir este arquivo de backup.',
+                    'A senha não será armazenada pelo aplicativo. '
+                    'Guarde-a em local seguro. Sem ela, não será '
+                    'possível abrir este arquivo de backup.',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
@@ -158,7 +158,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
         }
 
         return AlertDialog(
-          title: const Text('Confirmar restauracao?'),
+          title: const Text('Confirmar restauração?'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -178,8 +178,8 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                 const SizedBox(height: 8),
                 const Text(
                   'ATENCAO: os dados atuais serao substituidos pelos '
-                  'dados deste backup. Uma copia interna do banco '
-                  'atual sera criada antes da substituicao.',
+                  'dados deste backup. Uma cópia interna do banco '
+                  'atual será criada antes da substituição.',
                   style: TextStyle(
                     color: AppColors.error,
                     fontWeight: FontWeight.w600,
@@ -228,7 +228,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
         _showMessage('Backup protegido salvo com sucesso.');
       }
     } catch (error) {
-      _showMessage('Nao foi possivel criar o backup: $error');
+      _showMessage('Não foi possível criar o backup: $error');
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -272,13 +272,13 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       if (!mounted) return;
 
       if (result == null) {
-        _showMessage('Restauracao cancelada. Os dados atuais foram mantidos.');
+        _showMessage('Restauração cancelada. Os dados atuais foram mantidos.');
         return;
       }
 
       Navigator.of(context).pop(true);
     } catch (error) {
-      _showMessage('Nao foi possivel restaurar o backup: $error');
+      _showMessage('Não foi possível restaurar o backup: $error');
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -335,7 +335,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text(
-          'Backup e restauracao',
+          'Backup e restauração',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         backgroundColor: AppColors.background,
@@ -418,7 +418,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                 description:
                     'Selecione um arquivo .ntcbackup e informe a senha. '
                     'O aplicativo valida o arquivo e mostra os registros '
-                    'antes de confirmar a restauracao.',
+                    'antes de confirmar a restauração.',
                 button: OutlinedButton.icon(
                   onPressed: _busy ? null : _restoreBackup,
                   icon: const Icon(Icons.folder_open_rounded),
@@ -450,12 +450,12 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                     SizedBox(height: 8),
                     Text(
                       '• Guarde a senha separadamente do arquivo.\n'
-                      '• O aplicativo nao consegue recuperar uma senha esquecida.\n'
-                      '• A restauracao substitui os registros atuais.\n'
-                      '• Antes da substituicao, e criada uma copia interna '
+                      '• O aplicativo não consegue recuperar uma senha esquecida.\n'
+                      '• A restauração substitui os registros atuais.\n'
+                      '• Antes da substituição, é criada uma cópia interna '
                       'do banco atual.\n'
-                      '• Somente backups compativeis com a versao atual '
-                      'do banco sao aceitos.',
+                      '• Somente backups compatíveis com a versão atual '
+                      'do banco são aceitos.',
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12,
@@ -508,7 +508,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                         ),
                         SizedBox(height: 5),
                         Text(
-                          'Nao feche o aplicativo.',
+                          'Não feche o aplicativo.',
                           style: TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 12,

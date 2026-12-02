@@ -21,14 +21,16 @@ class BackupRestoreResult {
 }
 
 class DatabaseBackupService {
-  static const int _databaseVersion = 5;
+  static const int _databaseVersion = AppDatabase.schemaVersion;
   static const int _maxDatabaseBytes = 100 * 1024 * 1024;
   static const int maxEncryptedBackupBytes = 150 * 1024 * 1024;
 
   static const String _format = 'NOTILE_CASH_BACKUP';
   static const String _kdfName = 'argon2id-m64-t3-p2';
   static const String _cipherName = 'AES-256-GCM';
-  static const String _aad = 'NOTILE_CASH_BACKUP|FORMAT_1|DB_5';
+  static const String _aadV5 = 'NOTILE_CASH_BACKUP|FORMAT_1|DB_5';
+  static const String _aadV6 = 'NOTILE_CASH_BACKUP|FORMAT_1|DB_6';
+  static const String _aadV7 = 'NOTILE_CASH_BACKUP|FORMAT_1|DB_7';
 
   static final Argon2id _kdf = Argon2id(
     memory: 64 * 1000,
@@ -46,6 +48,7 @@ class DatabaseBackupService {
       'code',
       'amount_cents',
       'created_at',
+      'order_date',
       'status',
       'launched_at',
       'notes',
@@ -66,6 +69,8 @@ class DatabaseBackupService {
       'daily_goal_cents',
       'weekly_goal_cents',
       'monthly_goal_cents',
+      'weekly_goal_mode',
+      'monthly_goal_mode',
       'updated_at',
     ],
     'order_events': [
@@ -76,6 +81,15 @@ class DatabaseBackupService {
       'new_status',
       'occurred_at',
       'description',
+    ],
+    'work_schedule_settings': ['id', 'working_weekdays', 'updated_at'],
+    'workday_overrides': [
+      'date_key',
+      'is_working_day',
+      'holiday_name',
+      'holiday_confirmed',
+      'note',
+      'updated_at',
     ],
   };
 
@@ -96,7 +110,7 @@ class DatabaseBackupService {
 
     if (busy != 0) {
       throw StateError(
-        'O banco esta ocupado. Nao foi possivel concluir o checkpoint SQLite.',
+        'O banco está ocupado. Não foi possível concluir o checkpoint SQLite.',
       );
     }
   }
@@ -106,7 +120,7 @@ class DatabaseBackupService {
 
     if (versionRows.isEmpty) {
       throw const FormatException(
-        'Nao foi possivel identificar a versao do banco.',
+        'Não foi possível identificar a versão do banco.',
       );
     }
 
@@ -114,7 +128,7 @@ class DatabaseBackupService {
 
     if (version != _databaseVersion) {
       throw FormatException(
-        'Versao SQLite incompativel. Esperada: $_databaseVersion. Encontrada: $version.',
+        'Versão SQLite incompatível. Esperada: $_databaseVersion. Encontrada: $version.',
       );
     }
 
@@ -123,7 +137,14 @@ class DatabaseBackupService {
     if (integrityRows.length != 1 ||
         integrityRows.first.values.first.toString().toLowerCase() != 'ok') {
       throw const FormatException(
-        'O banco de dados nao passou na verificacao de integridade.',
+        'O banco de dados não passou na verificação de integridade.',
+      );
+    }
+
+    final foreignKeyErrors = await db.rawQuery('PRAGMA foreign_key_check');
+    if (foreignKeyErrors.isNotEmpty) {
+      throw const FormatException(
+        'O banco contém vínculos entre tabelas inconsistentes.',
       );
     }
 
@@ -152,7 +173,7 @@ class DatabaseBackupService {
 
     if (missingTables.isNotEmpty || unexpectedTables.isNotEmpty) {
       throw FormatException(
-        'Estrutura de tabelas incompativel com o NOTILE CASH. '
+        'Estrutura de tabelas incompatível com o NOTILE CASH. '
         'Esperadas: $expectedTables. '
         'Encontradas: $actualTables. '
         'Ausentes: $missingTables. '
@@ -168,7 +189,7 @@ class DatabaseBackupService {
 
     if (unsafeObjects.isNotEmpty) {
       throw const FormatException(
-        'O banco contem objetos SQLite nao reconhecidos.',
+        'O banco contém objetos SQLite não reconhecidos.',
       );
     }
 
@@ -197,6 +218,8 @@ class DatabaseBackupService {
       'withdrawals': await countRows('withdrawals'),
       'order_events': await countRows('order_events'),
       'financial_goals': await countRows('financial_goals'),
+      'work_schedule_settings': await countRows('work_schedule_settings'),
+      'workday_overrides': await countRows('workday_overrides'),
     };
   }
 
@@ -214,7 +237,7 @@ class DatabaseBackupService {
     final box = await _cipher.encrypt(
       plainBytes,
       secretKey: key,
-      aad: utf8.encode(_aad),
+      aad: utf8.encode(_aadV7),
     );
 
     final envelope = <String, Object>{
@@ -254,13 +277,17 @@ class DatabaseBackupService {
 
     final envelope = Map<String, dynamic>.from(decoded);
 
+    final databaseVersion = (envelope['databaseVersion'] as num?)?.toInt();
+
     if (envelope['format'] != _format ||
         envelope['formatVersion'] != 1 ||
-        envelope['databaseVersion'] != _databaseVersion ||
+        (databaseVersion != 5 &&
+            databaseVersion != 6 &&
+            databaseVersion != 7) ||
         envelope['kdf'] != _kdfName ||
         envelope['cipher'] != _cipherName) {
       throw const FormatException(
-        'Este arquivo nao e um backup compativel do NOTILE CASH.',
+        'Este arquivo não é um backup compatível do NOTILE CASH.',
       );
     }
 
@@ -271,7 +298,7 @@ class DatabaseBackupService {
 
     if (salt.length != 16 || nonce.length != 12 || mac.length != 16) {
       throw const FormatException(
-        'Os parametros criptograficos do arquivo sao invalidos.',
+        'Os parâmetros criptográficos do arquivo são inválidos.',
       );
     }
 
@@ -288,7 +315,13 @@ class DatabaseBackupService {
       plainBytes = await _cipher.decrypt(
         box,
         secretKey: key,
-        aad: utf8.encode(_aad),
+        aad: utf8.encode(
+          databaseVersion == 5
+              ? _aadV5
+              : databaseVersion == 6
+              ? _aadV6
+              : _aadV7,
+        ),
       );
     } catch (_) {
       throw const FormatException(
@@ -298,7 +331,7 @@ class DatabaseBackupService {
 
     if (plainBytes.length < 100 || plainBytes.length > _maxDatabaseBytes) {
       throw const FormatException(
-        'O conteudo do backup possui tamanho invalido.',
+        'O conteúdo do backup possui tamanho inválido.',
       );
     }
 
@@ -308,7 +341,7 @@ class DatabaseBackupService {
     for (var i = 0; i < expectedHeader.length; i++) {
       if (plainBytes[i] != expectedHeader[i]) {
         throw const FormatException(
-          'O arquivo descriptografado nao e um banco SQLite valido.',
+          'O arquivo descriptografado não é um banco SQLite válido.',
         );
       }
     }
@@ -400,7 +433,7 @@ class DatabaseBackupService {
 
       if (!await liveFile.exists()) {
         throw const FileSystemException(
-          'Banco atual nao encontrado. Restauracao cancelada.',
+          'Banco atual não encontrado. Restauração cancelada.',
         );
       }
 
@@ -414,8 +447,8 @@ class DatabaseBackupService {
       await AppDatabase.instance.close();
 
       try {
-        // A copia de seguranca interna e criada antes
-        // de qualquer substituicao do banco ativo.
+        // A cópia de segurança interna é criada antes
+        // de qualquer substituição do banco ativo.
         await liveFile.copy(safetyBackup.path);
 
         try {
@@ -429,7 +462,7 @@ class DatabaseBackupService {
 
           if (!_sameCounts(candidateCounts, restoredCounts)) {
             throw const FormatException(
-              'A verificacao apos a restauracao encontrou divergencias.',
+              'A verificação após a restauração encontrou divergências.',
             );
           }
 
@@ -454,9 +487,9 @@ class DatabaseBackupService {
             await _validateDatabase(rollbackDb);
           } catch (rollbackError) {
             throw StateError(
-              'A restauracao falhou e o retorno automatico tambem falhou. '
-              'A copia interna anterior permanece em: ${safetyBackup.path}. '
-              'Erro da restauracao: $restoreError. '
+              'A restauração falhou e o retorno automático também falhou. '
+              'A cópia interna anterior permanece em: ${safetyBackup.path}. '
+              'Erro da restauração: $restoreError. '
               'Erro do retorno: $rollbackError',
             );
           }
@@ -464,11 +497,11 @@ class DatabaseBackupService {
           rethrow;
         }
       } finally {
-        // Garante que a aplicacao tente reabrir o banco.
+        // Garante que a aplicação tente reabrir o banco.
         try {
           await AppDatabase.instance.database;
         } catch (_) {
-          // A excecao original deve continuar visivel.
+          // A exceção original deve continuar visível.
         }
       }
     } finally {
@@ -479,6 +512,8 @@ class DatabaseBackupService {
   }
 
   Future<Map<String, int>> _validateCandidate(File candidate) async {
+    await AppDatabase.upgradeDatabaseFileToLatest(candidate.path);
+
     final db = await openDatabase(
       candidate.path,
       readOnly: true,

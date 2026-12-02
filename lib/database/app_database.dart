@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -8,6 +10,8 @@ import '../models/withdrawal_model.dart';
 class AppDatabase {
   AppDatabase._internal();
 
+  static const int schemaVersion = 7;
+
   static final AppDatabase instance = AppDatabase._internal();
 
   Database? _database;
@@ -17,64 +21,229 @@ class AppDatabase {
     return _database!;
   }
 
+  static Future<void> upgradeDatabaseFileToLatest(String path) async {
+    final helper = AppDatabase._internal();
+    final db = await openDatabase(
+      path,
+      version: schemaVersion,
+      onConfigure: (database) async {
+        await database.execute('PRAGMA foreign_keys = ON');
+      },
+      onUpgrade: helper._upgradeDatabaseSchema,
+    );
+    await db.close();
+  }
+
+  Future<void> _upgradeDatabaseSchema(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion < 2) {
+      await db.execute('ALTER TABLE orders ADD COLUMN order_number TEXT');
+      await db.execute('''
+        UPDATE orders
+        SET order_number = 'LEGACY-' || id || '-' || code
+        WHERE order_number IS NULL
+      ''');
+      await db.execute('''
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_order_number
+        ON orders(order_number)
+      ''');
+    }
+
+    if (oldVersion < 3) {
+      await _createOrderEvents(db);
+    }
+
+    if (oldVersion < 4) {
+      final bonusColumns = await db.rawQuery('PRAGMA table_info(bonuses)');
+      final hasOrderId = bonusColumns.any(
+        (column) => column['name'] == 'order_id',
+      );
+
+      if (!hasOrderId) {
+        await db.execute('''
+          ALTER TABLE bonuses
+          ADD COLUMN order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL
+        ''');
+      }
+
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_bonuses_order_id ON bonuses(order_id)',
+      );
+    }
+
+    if (oldVersion < 5) {
+      await _createFinancialGoalsTable(db);
+    }
+
+    if (oldVersion < 6) {
+      await _upgradeOrdersToV6(db);
+    }
+
+    if (oldVersion < 7) {
+      await _upgradeWorkScheduleToV7(db);
+    }
+  }
+
+  Future<void> _upgradeWorkScheduleToV7(DatabaseExecutor db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(financial_goals)');
+    final hasWeeklyMode = columns.any(
+      (column) => column['name'] == 'weekly_goal_mode',
+    );
+    final hasMonthlyMode = columns.any(
+      (column) => column['name'] == 'monthly_goal_mode',
+    );
+
+    if (!hasWeeklyMode) {
+      await db.execute(
+        "ALTER TABLE financial_goals ADD COLUMN weekly_goal_mode TEXT NOT NULL DEFAULT 'manual'",
+      );
+    }
+    if (!hasMonthlyMode) {
+      await db.execute(
+        "ALTER TABLE financial_goals ADD COLUMN monthly_goal_mode TEXT NOT NULL DEFAULT 'manual'",
+      );
+    }
+
+    await _createWorkScheduleTables(db);
+  }
+
+  Future<void> _createWorkScheduleTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS work_schedule_settings (
+        id INTEGER PRIMARY KEY CHECK(id = 1),
+        working_weekdays TEXT NOT NULL DEFAULT '[1,2,3,4,5,6]',
+        updated_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS workday_overrides (
+        date_key TEXT PRIMARY KEY,
+        is_working_day INTEGER NOT NULL CHECK(is_working_day IN (0, 1)),
+        holiday_name TEXT,
+        holiday_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(holiday_confirmed IN (0, 1)),
+        note TEXT,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_workday_overrides_date ON workday_overrides(date_key)',
+    );
+  }
+
+  Future<void> _upgradeOrdersToV6(DatabaseExecutor db) async {
+    // A tabela bonuses referencia orders. Ela e copiada sem FK, removida antes
+    // da tabela pai e recriada depois, restaurando os mesmos IDs e order_id.
+    await db.execute('DROP TABLE IF EXISTS bonuses_v6_backup');
+    await db.execute('''
+      CREATE TABLE bonuses_v6_backup (
+        id INTEGER PRIMARY KEY,
+        description TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL,
+        category TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        notes TEXT,
+        order_id INTEGER
+      )
+    ''');
+    await db.execute('''
+      INSERT INTO bonuses_v6_backup
+        (id, description, amount_cents, category, created_at, notes, order_id)
+      SELECT id, description, amount_cents, category, created_at, notes, order_id
+      FROM bonuses
+    ''');
+
+    await db.execute('DROP TABLE IF EXISTS orders_v6');
+    await db.execute('''
+      CREATE TABLE orders_v6 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_number TEXT NOT NULL,
+        code TEXT NOT NULL CHECK(
+          length(code) = 4 AND code NOT GLOB '*[^0-9]*'
+        ),
+        amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+        created_at TEXT NOT NULL,
+        order_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDENTE'
+          CHECK(status IN ('PENDENTE', 'CONFERIDO', 'LANCADO')),
+        launched_at TEXT,
+        notes TEXT
+      )
+    ''');
+    await db.execute('''
+      INSERT INTO orders_v6
+        (id, order_number, code, amount_cents, created_at, order_date,
+         status, launched_at, notes)
+      SELECT id, order_number, code, amount_cents, created_at,
+             substr(created_at, 1, 10), status, launched_at, notes
+      FROM orders
+    ''');
+
+    await db.execute('DROP TABLE bonuses');
+    await db.execute('DROP TABLE orders');
+    await db.execute('ALTER TABLE orders_v6 RENAME TO orders');
+
+    await db.execute('''
+      CREATE TABLE bonuses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        description TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+        category TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        notes TEXT,
+        order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL
+      )
+    ''');
+    await db.execute('''
+      INSERT INTO bonuses
+        (id, description, amount_cents, category, created_at, notes, order_id)
+      SELECT id, description, amount_cents, category, created_at, notes, order_id
+      FROM bonuses_v6_backup
+    ''');
+    await db.execute('DROP TABLE bonuses_v6_backup');
+
+    await db.execute(
+      'CREATE INDEX idx_orders_created_at ON orders(created_at)',
+    );
+    await db.execute('CREATE INDEX idx_orders_status ON orders(status)');
+    await db.execute('''
+      CREATE UNIQUE INDEX idx_orders_order_date_number_unique
+      ON orders(order_date, order_number)
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_bonuses_created_at ON bonuses(created_at)',
+    );
+    await db.execute('CREATE INDEX idx_bonuses_order_id ON bonuses(order_id)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_withdrawals_created_at ON withdrawals(created_at)',
+    );
+
+    final foreignKeyErrors = await db.rawQuery('PRAGMA foreign_key_check');
+    if (foreignKeyErrors.isNotEmpty) {
+      throw StateError(
+        'Migração v6 encontrou vínculos inválidos: $foreignKeyErrors',
+      );
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final basePath = await getDatabasesPath();
     final databasePath = p.join(basePath, 'notile_cash.db');
 
     return openDatabase(
       databasePath,
-      version: 5,
+      version: schemaVersion,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: (db, version) async {
         await _createTables(db);
       },
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await db.execute('ALTER TABLE orders ADD COLUMN order_number TEXT');
-
-          await db.execute('''
-            UPDATE orders
-            SET order_number = 'LEGACY-' || id || '-' || code
-            WHERE order_number IS NULL
-          ''');
-
-          await db.execute('''
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_order_number
-            ON orders(order_number)
-          ''');
-        }
-
-        if (oldVersion < 3) {
-          await _createOrderEvents(db);
-        }
-
-        if (oldVersion < 4) {
-          // A coluna pode existir em bancos criados por versoes anteriores.
-          // Verificar antes de executar ALTER TABLE evita duplicidade.
-          final bonusColumns = await db.rawQuery('PRAGMA table_info(bonuses)');
-
-          final hasOrderId = bonusColumns.any(
-            (column) => column['name'] == 'order_id',
-          );
-
-          if (!hasOrderId) {
-            await db.execute('''
-              ALTER TABLE bonuses
-              ADD COLUMN order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL
-            ''');
-          }
-
-          await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_bonuses_order_id ON bonuses(order_id)',
-          );
-        }
-
-        if (oldVersion < 5) {
-          await _createFinancialGoalsTable(db);
-        }
-      },
+      onUpgrade: _upgradeDatabaseSchema,
     );
   }
 
@@ -82,14 +251,15 @@ class AppDatabase {
     await db.execute('''
       CREATE TABLE orders (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        order_number TEXT NOT NULL UNIQUE,
+        order_number TEXT NOT NULL,
         code TEXT NOT NULL CHECK(
           length(code) = 4 AND code NOT GLOB '*[^0-9]*'
         ),
         amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
         created_at TEXT NOT NULL,
+        order_date TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'PENDENTE'
-          CHECK(status IN ('PENDENTE', 'LANCADO')),
+          CHECK(status IN ('PENDENTE', 'CONFERIDO', 'LANCADO')),
         launched_at TEXT,
         notes TEXT
       )
@@ -132,6 +302,11 @@ class AppDatabase {
 
     await db.execute('CREATE INDEX idx_orders_status ON orders(status)');
 
+    await db.execute('''
+      CREATE UNIQUE INDEX idx_orders_order_date_number_unique
+      ON orders(order_date, order_number)
+    ''');
+
     await db.execute(
       'CREATE INDEX idx_bonuses_created_at ON bonuses(created_at)',
     );
@@ -144,6 +319,7 @@ class AppDatabase {
 
     await _createOrderEvents(db);
     await _createFinancialGoalsTable(db);
+    await _createWorkScheduleTables(db);
   }
 
   Future<void> _createFinancialGoalsTable(DatabaseExecutor db) async {
@@ -153,6 +329,8 @@ class AppDatabase {
         daily_goal_cents INTEGER NOT NULL DEFAULT 0 CHECK(daily_goal_cents >= 0),
         weekly_goal_cents INTEGER NOT NULL DEFAULT 0 CHECK(weekly_goal_cents >= 0),
         monthly_goal_cents INTEGER NOT NULL DEFAULT 0 CHECK(monthly_goal_cents >= 0),
+        weekly_goal_mode TEXT NOT NULL DEFAULT 'manual',
+        monthly_goal_mode TEXT NOT NULL DEFAULT 'manual',
         updated_at TEXT NOT NULL
       )
     ''');
@@ -215,16 +393,26 @@ class AppDatabase {
     });
   }
 
-  Future<bool> orderExists(String orderNumber) async {
+  Future<bool> orderExists(
+    String orderNumber, {
+    required DateTime createdAt,
+    int? excludeId,
+  }) async {
     final db = await database;
-
     final normalized = OrderModel.normalizeOrderNumber(orderNumber);
+    final clauses = <String>['order_number = ?', 'order_date = ?'];
+    final arguments = <Object?>[normalized, OrderModel.dateKey(createdAt)];
+
+    if (excludeId != null) {
+      clauses.add('id <> ?');
+      arguments.add(excludeId);
+    }
 
     final result = await db.query(
       'orders',
       columns: ['id'],
-      where: 'order_number = ?',
-      whereArgs: [normalized],
+      where: clauses.join(' AND '),
+      whereArgs: arguments,
       limit: 1,
     );
 
@@ -265,6 +453,11 @@ class AppDatabase {
       if (previous.isEmpty) return 0;
 
       final oldStatus = previous.first['status'] as String;
+      if (oldStatus != order.status) {
+        throw StateError(
+          'Altere o status somente pelas transições de conferência e lançamento.',
+        );
+      }
 
       final changed = await txn.update(
         'orders',
@@ -288,6 +481,45 @@ class AppDatabase {
     });
   }
 
+  Future<int> markOrderAsChecked(int id) async {
+    final db = await database;
+
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'orders',
+        columns: ['status'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+
+      if (rows.isEmpty) return 0;
+
+      final previousStatus = rows.first['status'] as String;
+      if (previousStatus != 'PENDENTE') return 0;
+
+      final changed = await txn.update(
+        'orders',
+        {'status': 'CONFERIDO'},
+        where: 'id = ? AND status = ?',
+        whereArgs: [id, 'PENDENTE'],
+      );
+
+      if (changed > 0) {
+        await _insertOrderEvent(
+          txn,
+          orderId: id,
+          eventType: 'CONFERIDO',
+          previousStatus: 'PENDENTE',
+          newStatus: 'CONFERIDO',
+          description: 'Pedido conferido e aguardando lançamento.',
+        );
+      }
+
+      return changed;
+    });
+  }
+
   Future<int> markOrderAsLaunched(int id) async {
     final db = await database;
 
@@ -304,7 +536,7 @@ class AppDatabase {
 
       final previousStatus = rows.first['status'] as String;
 
-      if (previousStatus == 'LANCADO') return 0;
+      if (previousStatus != 'CONFERIDO') return 0;
 
       final now = DateTime.now().toIso8601String();
 
@@ -589,9 +821,15 @@ class AppDatabase {
     required int dailyCents,
     required int weeklyCents,
     required int monthlyCents,
+    String weeklyMode = 'manual',
+    String monthlyMode = 'manual',
   }) async {
     if (dailyCents < 0 || weeklyCents < 0 || monthlyCents < 0) {
-      throw ArgumentError('As metas nao podem ser negativas.');
+      throw ArgumentError('As metas não podem ser negativas.');
+    }
+    if (!const ['manual', 'auto'].contains(weeklyMode) ||
+        !const ['manual', 'auto'].contains(monthlyMode)) {
+      throw ArgumentError('Modo de meta inválido.');
     }
 
     final db = await database;
@@ -601,8 +839,121 @@ class AppDatabase {
       'daily_goal_cents': dailyCents,
       'weekly_goal_cents': weeklyCents,
       'monthly_goal_cents': monthlyCents,
+      'weekly_goal_mode': weeklyMode,
+      'monthly_goal_mode': monthlyMode,
       'updated_at': DateTime.now().toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Map<String, String>> getFinancialGoalModes() async {
+    final db = await database;
+    final rows = await db.query(
+      'financial_goals',
+      columns: ['weekly_goal_mode', 'monthly_goal_mode'],
+      where: 'id = ?',
+      whereArgs: [1],
+      limit: 1,
+    );
+    if (rows.isEmpty) return {'weekly': 'manual', 'monthly': 'manual'};
+    return {
+      'weekly': rows.first['weekly_goal_mode'] as String? ?? 'manual',
+      'monthly': rows.first['monthly_goal_mode'] as String? ?? 'manual',
+    };
+  }
+
+  Future<List<int>> getWorkingWeekdays() async {
+    final db = await database;
+    final rows = await db.query(
+      'work_schedule_settings',
+      columns: ['working_weekdays'],
+      where: 'id = ?',
+      whereArgs: [1],
+      limit: 1,
+    );
+    if (rows.isEmpty) return [1, 2, 3, 4, 5, 6];
+
+    try {
+      final decoded = jsonDecode(rows.first['working_weekdays'] as String);
+      if (decoded is! List) return [1, 2, 3, 4, 5, 6];
+      final values =
+          decoded
+              .whereType<num>()
+              .map((value) => value.toInt())
+              .toSet()
+              .toList()
+            ..sort();
+      if (values.isEmpty || values.any((value) => value < 1 || value > 7)) {
+        return [1, 2, 3, 4, 5, 6];
+      }
+      return values;
+    } catch (_) {
+      return [1, 2, 3, 4, 5, 6];
+    }
+  }
+
+  Future<void> saveWorkingWeekdays(List<int> weekdays) async {
+    final normalized = weekdays.toSet().toList()..sort();
+    if (normalized.isEmpty || normalized.any((day) => day < 1 || day > 7)) {
+      throw ArgumentError('Selecione pelo menos um dia válido da semana.');
+    }
+    final db = await database;
+    await db.insert('work_schedule_settings', {
+      'id': 1,
+      'working_weekdays': jsonEncode(normalized),
+      'updated_at': DateTime.now().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Map<String, Map<String, Object?>>> getWorkdayOverrides({
+    required DateTime start,
+    required DateTime end,
+  }) async {
+    final db = await database;
+    final startKey =
+        '${start.year.toString().padLeft(4, '0')}-${start.month.toString().padLeft(2, '0')}-${start.day.toString().padLeft(2, '0')}';
+    final endKey =
+        '${end.year.toString().padLeft(4, '0')}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}';
+    final rows = await db.query(
+      'workday_overrides',
+      where: 'date_key >= ? AND date_key <= ?',
+      whereArgs: [startKey, endKey],
+      orderBy: 'date_key',
+    );
+    return {
+      for (final row in rows)
+        row['date_key'] as String: Map<String, Object?>.from(row),
+    };
+  }
+
+  Future<void> saveWorkdayOverride({
+    required DateTime date,
+    required bool isWorkingDay,
+    String? holidayName,
+    bool holidayConfirmed = false,
+    String? note,
+  }) async {
+    final db = await database;
+    final key =
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    await db.insert('workday_overrides', {
+      'date_key': key,
+      'is_working_day': isWorkingDay ? 1 : 0,
+      'holiday_name': holidayName,
+      'holiday_confirmed': holidayConfirmed ? 1 : 0,
+      'note': note,
+      'updated_at': DateTime.now().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteWorkdayOverride(DateTime date) async {
+    final db = await database;
+    final key =
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    await db.delete(
+      'workday_overrides',
+      where: 'date_key = ?',
+      whereArgs: [key],
+    );
   }
 
   Future<void> close() async {

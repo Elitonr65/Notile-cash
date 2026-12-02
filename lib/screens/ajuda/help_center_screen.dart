@@ -58,13 +58,21 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
 
     _HelpArticle(
       section: 'Primeiros passos',
-      question: 'Qual é a diferença entre pedido pendente e lançado?',
+      question: 'Como funciona o fluxo PENDENTE, CONFERIDO e LANÇADO?',
       answer:
-          'Um pedido pendente ainda não entra nas receitas '
-          'realizadas nem no saldo líquido. Quando o pedido '
-          'é lançado, seu valor passa a compor as entradas '
-          'financeiras e os relatórios do período correspondente.',
-      keywords: ['pedido', 'status', 'receita', 'lançamento'],
+          'PENDENTE: pedido registrado e aguardando conferência. '
+          'CONFERIDO: pedido verificado e aguardando lançamento. '
+          'LANÇADO: etapa final; somente nesse estado o valor do '
+          'pedido entra nas receitas realizadas, relatórios e saldo. '
+          'As transições ficam registradas no histórico do pedido.',
+      keywords: [
+        'pedido',
+        'status',
+        'pendente',
+        'conferido',
+        'lançado',
+        'receita',
+      ],
     ),
 
     // --------------------------------------------------------
@@ -72,13 +80,21 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
     // --------------------------------------------------------
     _HelpArticle(
       section: 'Pedidos',
-      question: 'Por que um pedido pendente não aparece como ganho?',
+      question:
+          'Por que pedidos pendentes ou conferidos não aparecem como ganho?',
       answer:
-          'Porque o pedido ainda não foi lançado. O sistema '
-          'separa valores previstos de valores efetivamente '
-          'lançados para evitar que pedidos pendentes sejam '
-          'contabilizados como receita realizada.',
-      keywords: ['pendente', 'saldo', 'ganhos', 'receita'],
+          'PENDENTE e CONFERIDO ainda não são receita realizada. '
+          'O sistema só contabiliza o valor do pedido quando ele '
+          'passa para LANÇADO. Assim, o mesmo pedido não é somado '
+          'mais de uma vez no saldo ou nos relatórios financeiros.',
+      keywords: [
+        'pendente',
+        'conferido',
+        'lançado',
+        'saldo',
+        'ganhos',
+        'receita',
+      ],
     ),
 
     _HelpArticle(
@@ -119,9 +135,10 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
       question: 'O que compõe o saldo líquido?',
       answer:
           'O saldo líquido é calculado pela soma dos pedidos '
-          'lançados, bônus e recompensas, descontando os '
-          'saques registrados no período. Pedidos pendentes '
-          'são apresentados separadamente.',
+          'LANÇADOS, bônus e recompensas, descontando os '
+          'saques registrados no período. Pedidos PENDENTES e '
+          'CONFERIDOS são apresentados separadamente e não entram '
+          'na receita realizada.',
       keywords: ['cálculo', 'total', 'saldo', 'financeiro'],
     ),
 
@@ -195,8 +212,8 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
       question: 'Para que serve o calendário financeiro?',
       answer:
           'O calendário organiza as movimentações por dia e '
-          'mês. Ele ajuda a visualizar entradas, saques e '
-          'pedidos pendentes nas respectivas datas.',
+          'mês. Ele diferencia pedidos PENDENTES, CONFERIDOS e '
+          'LANÇADOS, além de entradas e saques nas respectivas datas.',
       keywords: ['calendário', 'dia', 'mês', 'movimentação'],
     ),
 
@@ -208,7 +225,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
           'selecionado em relação ao período equivalente '
           'do mês anterior. São exibidos indicadores de '
           'entradas, saídas, saldo líquido, pedidos lançados, '
-          'ticket médio e valores pendentes.',
+          'ticket médio e contagens e valores PENDENTES e CONFERIDOS.',
       keywords: ['comparativo', 'desempenho', 'gráfico', 'evolução'],
     ),
 

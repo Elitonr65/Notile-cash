@@ -163,7 +163,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final result = <_ReportMovement>[];
 
     for (final order in _orders) {
-      // Pedidos pendentes nao representam entrada financeira.
+      // Pedidos pendentes não representam entrada financeira.
       if (order.status != 'LANCADO') continue;
 
       final date = order.launchedAt ?? order.createdAt;
@@ -251,6 +251,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
   int get _pendingOrders {
     return _orders.where((order) {
       return order.status == 'PENDENTE' && _isWithinPeriod(order.createdAt);
+    }).length;
+  }
+
+  int get _checkedOrders {
+    return _orders.where((order) {
+      return order.status == 'CONFERIDO' && _isWithinPeriod(order.createdAt);
     }).length;
   }
 
@@ -676,7 +682,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   if (daily == null || weekly == null || monthly == null) {
                     setDialogState(() {
                       validationError =
-                          'Informe valores validos e nao negativos.';
+                          'Informe valores válidos e não negativos.';
                     });
                     return;
                   }
@@ -714,7 +720,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _showMessage('Metas salvas no dispositivo.');
     } catch (error) {
       if (mounted) {
-        _showMessage('Nao foi possivel salvar as metas: $error', isError: true);
+        _showMessage('Não foi possível salvar as metas: $error', isError: true);
       }
     }
   }
@@ -804,7 +810,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final monthlyGoal = _goals['monthly'] ?? 0;
 
     String goalProgress(int current, int target) {
-      if (target <= 0) return 'Meta nao definida';
+      if (target <= 0) return 'Meta não definida';
       final percent = (current * 100 / target).round();
       return '$percent% concluida';
     }
@@ -878,12 +884,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     final summaryRows = <List<String>>[
       ['Indicador', 'Valor'],
-      ['Pedidos lancados', _formatCents(_ordersTotal)],
+      ['Pedidos lançados', _formatCents(_ordersTotal)],
       ['Bonus', _formatCents(_bonusesTotal)],
       ['Recompensas', _formatCents(_rewardsTotal)],
       ['Entradas totais', _formatCents(_totalEntries)],
       ['Saques', _formatCents(_withdrawalsTotal)],
-      ['Resultado do periodo', _formatCents(_periodResult)],
+      ['Resultado do período', _formatCents(_periodResult)],
     ];
 
     final goalRows = <List<String>>[
@@ -912,7 +918,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ['Data', 'Movimentacao', 'Categoria', 'Valor'],
       ...movements.map((movement) {
         final category = switch (movement.kind) {
-          _ReportKind.order => 'Pedido lancado',
+          _ReportKind.order => 'Pedido lançado',
           _ReportKind.bonus => 'Bonus',
           _ReportKind.reward => 'Recompensa',
           _ReportKind.withdrawal => 'Saque',
@@ -1026,7 +1032,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
                 pw.SizedBox(height: 13),
                 pw.Text(
-                  'Periodo: $_periodDescription',
+                  'Período: $_periodDescription',
                   style: const pw.TextStyle(
                     fontSize: 9,
                     color: PdfColors.white,
@@ -1063,7 +1069,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 child: metricCard(
                   'Entradas',
                   _formatCents(_totalEntries),
-                  'Ganhos no periodo',
+                  'Ganhos no período',
                   PdfColors.green800,
                 ),
               ),
@@ -1097,8 +1103,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 child: metricCard(
                   'Pendentes',
                   _pendingOrders.toString(),
-                  'Pedidos aguardando lancamento',
+                  'Aguardando conferência',
                   PdfColors.orange800,
+                ),
+              ),
+              pw.SizedBox(width: 7),
+              pw.Expanded(
+                child: metricCard(
+                  'Conferidos',
+                  _checkedOrders.toString(),
+                  'Aguardando lançamento',
+                  PdfColors.blue800,
                 ),
               ),
             ],
@@ -1106,7 +1121,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
           sectionTitle(
             'Resumo financeiro',
-            'Composicao das movimentacoes do periodo selecionado',
+            'Composição das movimentações do período selecionado',
           ),
 
           pw.TableHelper.fromTextArray(
@@ -1135,7 +1150,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
           sectionTitle(
             'Acompanhamento de metas',
-            'Progresso calculado com pedidos lancados, bonus e recompensas',
+            'Progresso calculado com pedidos lançados, bônus e recompensas',
           ),
 
           pw.TableHelper.fromTextArray(
@@ -1160,7 +1175,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
           sectionTitle(
             'Historico de movimentacoes',
-            '${movements.length} movimentacoes encontradas no periodo',
+            '${movements.length} movimentações encontradas no período',
           ),
 
           if (movements.isEmpty)
@@ -1172,7 +1187,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 borderRadius: pw.BorderRadius.circular(7),
               ),
               child: pw.Text(
-                'Nenhuma movimentacao encontrada no periodo selecionado.',
+                'Nenhuma movimentação encontrada no período selecionado.',
                 style: const pw.TextStyle(
                   fontSize: 9,
                   color: PdfColors.grey700,
@@ -1219,7 +1234,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             child: pw.Text(
               'Documento gerado pelo NOTILE CASH. '
               'Os valores representam os registros existentes no aplicativo '
-              'para o periodo selecionado.',
+              'para o período selecionado.',
               style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
             ),
           ),
@@ -1509,10 +1524,20 @@ class _ReportsScreenState extends State<ReportsScreen> {
             SizedBox(
               width: width,
               child: _SummaryCard(
-                title: 'Pedidos pendentes',
+                title: 'Aguardando conferência',
                 value: _pendingOrders.toString(),
                 icon: Icons.pending_actions_rounded,
                 color: AppColors.warning,
+                isCount: true,
+              ),
+            ),
+            SizedBox(
+              width: width,
+              child: _SummaryCard(
+                title: 'Conferidos / aguardando lançamento',
+                value: _checkedOrders.toString(),
+                icon: Icons.fact_check_outlined,
+                color: Colors.blue.shade700,
                 isCount: true,
               ),
             ),

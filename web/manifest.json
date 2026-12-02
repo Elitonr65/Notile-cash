@@ -1,11 +1,11 @@
 {
-    "name": "notile_cash",
-    "short_name": "notile_cash",
+    "name": "NOTILE CASH",
+    "short_name": "NOTILE CASH",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#004D4F",
+    "theme_color": "#00695C",
+    "description": "Controle de pedidos, ganhos, metas e relatórios financeiros.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
